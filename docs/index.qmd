@@ -1,15 +1,15 @@
 ---
-title: "Coup-Proofing via Capital Relocation"
+title: "Investigating the Distribution of For-Profit Postsecondary Institutions"
 subtitle: "PPOL 6805 / DSAN 6750: GIS for Spatial Data Science"
 authors:
-  - name: Jeff Jacobs
-    email: jj1088@georgetown.edu
+  - name: Madeleine Adelson
+    email: mca141@georgetown.edu
     affiliation: Georgetown University
     corresponding: true
 df-print: kable
 bibliography: GIS_Manuscript.bib
 csl: chicago-17-no-url.csl
-title-block-banner: "#E69F0095"
+title-block-banner: "darkseagreen"
 title-block-banner-color: "black"
 format:
   html:
@@ -25,113 +25,789 @@ prefer-html: true
 
 ## Introduction
 
-Several previous studies have found robust relationships between spatial properties of a country's **capital city** and that country's propensity for ethnic and political **conflict** and **"instability"**.
+Do for-profit colleges in the United States target low-income neighborhoods? In this analysis, I will evaluate three hypotheses:
 
-Perceptions of this linkage also have an effect on "coup-proofing" decisions made by national governments. A recent BBC interview with Equatorial Guinea's President Teodoro Obiang, for example, highlighted this as a factor behind his decision to relocate the capital city:
+A. "Null" hypothesis: The distribution of for-profit institutions is as expected based on the distribution of the population.
 
-> It's the remoteness of Oyala that makes it so appealing to President Obiang. In a rare interview he described how rebels had recently plotted a seaborne assault on his palace in the current capital, Malabo. 'We need a secure place for my government and for future governments. That's why we have created Oyala, to guarantee the government of Equatorial Guinea.' [@sackur_equatorial_2012]
+B. "Predatory" hypothesis: For-profit institutions are disproportionately likely to be located in low-income neighborhoods.
 
-This case is far from exceptional, as an even more recent *Washington Post* article points out with respect to Myanmar's decision to move its capital from Yangon to Naypyidaw:
+C. "Market gap" hypothesis: For-profit institutions are located disproportionately _far_ from non-profit institutions (the implication being that they are filling gaps in the postsecondary education market).
 
-> Analysts have described the decision as motivated by a desire to secure the military’s seat of power from any threat of protests or invasions. [@berger_myanmars_2021]
-
-Most of these studies, however, are based on observations of **conflict events**. In this study, we study the more fundamental variable of a capital's distance from the **population centroid** of the country.
-
-## Literature Review
-
-@campante_capital_2019 analyzes the relationship between the distance to a **capital city** and the **appearance of conflict** in a given country. Their two key findings are that:
-
-> Conflict is more likely to emerge (and dislodge incumbents) closer to the capital
-
-and
-
-> Isolated capitals are associated with misgovernance.
-
-This first finding is illustrated in @fig-conflict-dist.
-
-![The "core" finding in @campante_capital_2019, where the probability of conflict decreases with distance from a national capital, and where this effect is *greater* for less-dense states.](images/conflict_dist.svg){#fig-conflict-dist}
-
-Within the political economy literature, a series of studies starting with @nunn_ruggedness_2012 have shown how the effects of geospatial features like "terrain ruggedness" can differ wildly (e.g., can flip signs) between African and non-African states due to the history of slave-raiding and its effect on societal levels of trust [@nunn_slave_2011]. @herbst_states_2000 thus "zooms in" specifically on the effect of capital-to-population distance on political instability within Sub-Saharan Africa.
-
-This historically-informed focus on postcolonial state-building provides a more nuanced view, wherein the single independent variable (distance to national capital) used in studies like @campante_capital_2019 is disaggregated into something like "distribution of major population centers relative to national capital".
-
-This disaggregation, in turn, allows **first-order** and **second-order** GIS measures to be used to define and test hypotheses about the relationship between geography and political instability. First, "population centers" are defined based on first-order **population intensity functions**: subregions whose mean population intensity is above a certain threshold are interpreted as potentially "rebellious" population centers, over which that the central government in the capital aims to maximize control^[Sociologically, @herbst_states_2000 thus follows the "Weberian" definition of the state, as the entity possessing a monopoly over the legally-legitimized use of violence over a certain territory [@weber_vocation_1919].]. The *difficulty* of exerting this control is then defined based on a second-order **pairwise correlation functions**, where greater average distances between *pairs* of population centers are hypothesized to cause greater instability.
-
-As shown in @fig-5-2, for example, @herbst_states_2000 classifies the Democratic Republic of the Congo as a state with "difficult" population density based on these criteria, since the **capital** and largest city (Kinshasa) in the far west of the country is extremely distant from the next two largest cities (Mbuji-Mayi near the direct center and Lubumbashi in the far southeast). In contrast, Benin's population density is classified as "favorable", as density decreases with almost perfect exponential decay per increase in distance from the capital (Porto-Novo) and largest city (Cotonou), both in the far south of the country.
-
-:::: {layout="[1,1]" layout-align="center"}
-
-![Example countries with population distributions classified as "favorable" (with respect to centralized state power and stability) in @herbst_states_2000](images/fig5-2.svg){#fig-5-2 fig-align="center"}
-
-![Example countries with population distributions classified as "difficult" (with respect to centralized state power and stability) in @herbst_states_2000](images/fig5-4.svg){#fig-5-4 fig-align="center"}
-
-::::
-
-## Methodology
-
-The **population centroids** we use herein might require some explanation, since the term "centroid" can be ambiguous. Here, we draw on the population centroid definition (along with the data) used in @hall_population_2019.
-
-## Exploratory Data Analysis (EDA)
-
-Here we plot the base GIS objects we're analyzing: the location of each **capital city** (in purple) and each **population centroid** (in yellow).
+## Libraries
 
 ```{r}
-#| label: imports
+#| label: load-libraries
+
 library(tidyverse) |> suppressPackageStartupMessages()
 library(sf) |> suppressPackageStartupMessages()
 library(mapview) |> suppressPackageStartupMessages()
-# Fixes "API Key Required" message
-mapviewOptions(basemaps = c("Esri.WorldGrayCanvas","Stadia.AlidadeSmoothDark","OpenStreetMap", "Esri.WorldImagery", "OpenTopoMap"))
-library(units) |> suppressPackageStartupMessages()
-cb_palette <- c("#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7")
+library(educationdata) |> suppressPackageStartupMessages()
+library(leaflet) |> suppressPackageStartupMessages()
+library(spdep) |> suppressPackageStartupMessages()
+library(spatialreg) |> suppressPackageStartupMessages()
+library(broom) |> suppressPackageStartupMessages()
+library(rmapshaper) |> suppressPackageStartupMessages()
+
 ```
 
+## Load data
+
+### IPEDS data 
+
+CSVs created using `educationdata` package from Urban Institute. We have to pull directory information (institution location, basic data) and institutional characteristics (control, more details about offerings).
+
 ```{r}
-#| label: load-eda
-merged_long_sf <- readRDS("data/merged_long_sf.rds")
-mapview(merged_long_sf, zcol="name", cex=4, label="geounit")
+#| label: get-urban-data
+
+# Load directory data
+directory <- get_education_data(
+  level = "college-university",
+  source = "ipeds",
+  topic = "directory",
+  add_labels = TRUE,
+  filters = list(
+    year = 2024
+  )
+) |>
+  filter(
+    state_abbr %in% c("CT", "MA", "ME", "NH", "NJ", "NY", "PA", "RI", "VT")
+  )
+
+# Load institutional characteristics
+ic <- get_education_data(
+  level = "college-university",
+  source = "ipeds",
+  topic = "institutional-characteristics",
+  add_labels = TRUE,
+  filters = list(
+    year = 2024
+  )
+) |>
+  filter(fips %in% c("Connecticut", "Massachusetts", "Maine",  "New Hampshire", "New Jersey", "New York", "Pennsylvania", "Rhode Island", "Vermont")
+  )
+
+
 ```
 
-We then construct an **area-normalized** measure of capital-centroid distance $\text{dist}^{\textsf{AN}}$, using the formula
 
-$$
-\text{dist}^{\textsf{AN}}_i = \text{dist}_i / \sqrt{\text{area}_i}.
-$$
 
-A plot of this measure by country looks as follows:
+For now, I am filtering out institutions with no latitude/longitude - potentially see if I can fill in later (no difference if using Northeast only)
 
 ```{r}
-#| label: plot-area
-merged_area_sf <- readRDS("data/merged_area_sf.rds")
-# Uncomment to export to geojson
-# merged_area_sf |> st_write("data/merged_area_sf.geojson")
-mapview(merged_area_sf, zcol="scaled_dist")
+
+directory <- directory |> 
+  filter(
+    !is.na(longitude)
+  )
+
 ```
 
-If the data was too big for `mapview`, the following is the same map hosted on ArcGIS and embedded here:
 
-<!-- Add custom element to <body> of your page -->
-<arcgis-embedded-map style="height:600px;width:100%;" item-id="138b4cf3f5e54863bd76d97b515124b1" theme="light" heading-enabled legend-enabled share-enabled center="12.539048194882033,32.107397539485724"scale="147914381.8978885" portal-url="https://georgetownuniv.maps.arcgis.com"></arcgis-embedded-map>
-
-## Hypothesis Testing (Regression)
+Convert the directory file to sf using latitude and longitude
 
 ```{r}
-#| label: load-regression-data
-merged_sub_sf <- readRDS("data/merged_sub_sf.rds")
-merged_sub_sf |> head()
+
+directory_sf <- directory |> 
+  st_as_sf(
+    coords = c("longitude", "latitude"),
+    crs = 4326
+  )
+
 ```
 
+Join directory & characteristics data
+
 ```{r}
-#| label: plot-regression
-merged_sub_sf |> ggplot(aes(x=scaled_dist, y=total_score, label=NAME_ENGLI)) +
-  geom_point() +
-  geom_smooth(method='lm', formula= y~x) +
-  geom_text(size=4, nudge_y = 0.075) +
+
+ipeds_sf <- directory_sf |>
+  inner_join(ic, by = join_by(unitid))
+
+```
+
+Create indicator for for-profit
+
+```{r}
+
+ipeds_sf <- ipeds_sf |>
+  mutate(
+    forprofit = if_else(
+      inst_control == "Private for-profit", 
+      1,
+      0
+    )
+  )
+
+```
+
+#### Testing
+
+Simple ggplot map of institutions by control
+
+```{r}
+
+ipeds_sf |>
+  ggplot() +
+  geom_sf(aes(color = inst_control))
+
+```
+
+### NHGIS data
+
+#### Initial load - will not evaluate after running
+
+Load shapefile of Census tracts in Northeast US.
+
+```{r}
+#| eval: false
+#| label: load-nhgis-shp
+
+# nhgis_sf <- st_read("/home/jupyter-mca141/ppol6805-final2/data/nhgis0011_ne_tract_2024/US_tract_2024.shp") |>
+#   st_transform(crs = 4326)
+    
+
+# colnames(nhgis_sf) <- tolower(colnames(nhgis_sf))
+
+```
+
+Save as filtered, corrected gpkg
+
+```{r}
+#| eval: false
+#| label: save-gpkg
+
+# nhgis_sf |> 
+#   filter(
+#     statefp %in% c("09", "25", "23", "33", "34", "36", "42", "44", "50")
+#   ) |>
+#   st_make_valid() |>
+#   write_sf(dsn = "/home/jupyter-mca141/ppol6805-final2/data/nhgis_sf.gpkg")
+
+```
+
+#### (Re)load as gkpg
+
+```{r}
+#| label: load-gpkg
+
+nhgis_sf <- st_read("/home/jupyter-mca141/ppol6805-final/data/nhgis_sf.gpkg")
+
+```
+
+
+CSV (tract-level data on population, income etc.)
+
+```{r}
+#| label: load-nhgis-csv
+
+nhgis <- read_csv("/home/jupyter-mca141/ppol6805-final2/data/nhgis0011_ds272_20245_tract.csv")
+
+colnames(nhgis) <- tolower(colnames(nhgis))
+
+```
+
+Clean CSV data: - replace negative household income with missing
+
+```{r}
+
+nhgis <- nhgis |>
+  mutate(
+    aurue001 = if_else(
+      aurue001 <= 0,
+      NA,
+      aurue001
+    )
+  )
+
+```
+
+### BEA data
+
+This experimental dataset from the Bureau of Economic Analysis offers a regional price parity measure by county. I will apply this to the median household income data as a way to partially account for differences in costs of living.
+
+Data are missing for CT, so instead I will apply CT's state RPP adjustment.
+
+```{r}
+#| label: load-bea-data
+
+bea <- read_csv(
+  "/home/jupyter-mca141/ppol6805-final2/data/0324-experimental-data-set.csv"
+) |>
+  select(-"...1") |>
+  rename(
+    fips5 = "FIPS Code",
+    rpp = "RPP All Items, experimental estimate")
+
+```
+
+Create county FIPS with matching format
+
+```{r}
+
+bea <- bea |>
+  mutate(
+    statea = str_sub(fips5, 1, 2),
+    countya = str_sub(fips5, -3, -1),
+    rpp = rpp / 100
+  )
+
+```
+
+Join BEA data to NHGIS
+
+```{r}
+
+nhgis <- nhgis |>
+  left_join(bea)
+
+```
+
+Calculate adjusted household income: divide median household income by adjustment factor at county or state level (smallest available).
+
+```{r}
+
+nhgis <- nhgis |>
+  mutate(
+    rpp_inc = if_else(
+      is.na(rpp),
+      aurue001 / 1.03610 , # State-level adjustment factor for CT
+      aurue001 / rpp
+    )
+  )
+
+
+```
+
+## Create tracts SF; cleaning
+
+Join SF + data
+
+```{r}
+
+nhgis_sf <- nhgis_sf |>
+  left_join(nhgis)
+
+```
+
+Drop tracts with no income data
+
+```{r}
+
+nhgis_sf <- nhgis_sf |>
+  filter(!is.na(rpp_inc))
+
+```
+
+Create logged median HH income
+
+```{r}
+
+nhgis_sf <- nhgis_sf |>
+  mutate(
+    lrpp_inc = log(rpp_inc)
+  )
+
+```
+
+Create % white population
+
+```{r}
+
+nhgis_sf <- nhgis_sf |>
+  mutate(
+    pct_white = auo7e002/auo7e001
+  )
+
+```
+
+## Simplify with rmapshaper
+
+```{r}
+#| label: ms-simplify
+
+nhgis_sf <- nhgis_sf|> 
+  ms_simplify(keep = 0.01)
+
+```
+
+
+#### Testing
+
+
+Map of median income by tracts
+
+```{r}
+#| label: income-tract-map
+
+nhgis_sf |> 
+  ggplot() +
+  geom_sf(
+    color = "#FFFFFF",
+    linewidth = 0.1,
+    aes(fill = rpp_inc)
+  ) +
+  scale_fill_viridis_c() +
+  theme_minimal()
+
+```
+
+## Create subsets of IPEDS data
+
+Non-profit and for-profit institutions
+
+```{r}
+
+# Non-profit
+np_sf <- ipeds_sf |>
+  filter(
+    forprofit == 0
+  ) |>
+  select(
+    unitid,
+    state_abbr,
+    inst_name,
+    inst_control,
+    institution_level
+  )
+
+# For-profit
+fp_sf <- ipeds_sf |>
+  filter(
+    forprofit == 1
+  ) |>
+    select(
+    unitid,
+    state_abbr,
+    inst_name,
+    inst_control,
+    institution_level
+  )
+
+
+```
+
+
+## Combine points and tract data
+
+
+### Create lists of nearby points
+
+These calculations capture the number of for-profit and nonprofit/public institutions within 8km (roughly 5 miles) of each Census tract (as well as institutions within the tract).
+
+```{r}
+#| label: create-nearby-counts
+
+# For-profit
+nearby_fp <- nhgis_sf |>
+  st_is_within_distance(fp_sf, dist = 8000)
+
+# Not-for-profit/public
+nearby_np <- nhgis_sf |>
+  st_is_within_distance(np_sf, dist = 8000)
+
+```
+
+### Count # of nearby points
+```{r}
+
+nhgis_sf$fp_near <- lengths(nearby_fp)
+
+nhgis_sf$np_near <- lengths(nearby_np)
+
+
+```
+
+### Testing
+
+for a single tract
+
+```{r}
+
+nhgis_sf |>
+  filter(
+    statefp == "23",
+    countyfp == "001",
+    tracta == "010200") |>
+  summarize(mean(fp_near), mean(np_near), mean(auo7e001), n())
+
+```
+
+group by # nearby institutions
+
+```{r}
+
+nhgis_sf |>
+  filter(
+    fp_near > 0,
+    !is.na(aurue001)) |>
+  group_by(fp_near) |>
+  summarize(n()) |>
+  print(n = 50)
+
+
+nhgis_sf |>
+  filter(
+  statefp == "36",
+  countyfp == "061",
+  tracta == "007600"
+  ) |>
+    summarize(mean(fp_near))
+
+```
+
+
+## Mapping
+
+
+### Leaflet
+
+Create color palettes for income, institution type
+
+```{r}
+
+pal_mi <- colorNumeric(
+  palette = "BuGn",
+  domain = nhgis_sf$rpp_inc
+)
+
+pal_ic <- colorFactor(
+  palette = c("deepskyblue3", "darkgoldenrod2", "brown1", "deepskyblue3", "darkgoldenrod2", "brown1"),
+  domain = ipeds_sf$inst_control
+)
+```
+
+
+#### Interactive map
+
+```{r}
+#| label: leaflet-map
+
+leaflet() |>
+  addProviderTiles("Esri.WorldGrayCanvas") |>
+  setView(
+    lng = -72,
+    lat = 43,
+    zoom = 6
+  ) |>
+  addPolygons(
+    data = nhgis_sf,
+    fillColor = ~pal_mi(rpp_inc),
+    fillOpacity = 0.8,
+    color = "#0e3600",
+    weight = 0.5,
+    popup = ~paste0(tracta, " · Med HH Inc $", aurue001, " · Pop ", auo7e001)
+   ) |>
+  addCircleMarkers(
+    data = ipeds_sf,
+    radius = 8,
+    weight = 0.05,
+    color = "#FFFFFF",
+    fillColor = ~pal_ic(ipeds_sf$inst_control),
+    fillOpacity = 0.8,
+    popup = ~paste0(ipeds_sf$inst_name, " (", ipeds_sf$inst_control, ")"
+   )  
+  ) 
+
+```
+
+## Spatial Analysis
+
+### Regression
+
+Centroids of tracts
+
+```{r}
+
+coords <- st_centroid(st_geometry(nhgis_sf))
+rn <- row.names(nhgis_sf)
+
+```
+
+Create neighbors object, listw
+
+
+```{r}
+#| label: create-nb-listw
+
+nhgis_knn <- knearneigh(
+  coords,
+  k = 5
+)
+
+nhgis_nb <- knn2nb(
+  knn = nhgis_knn,
+  row.names = nhgis_sf$name_m
+) |>
+  make.sym.nb()
+
+nhgis_listw <- nb2listw(nhgis_nb)
+
+
+```
+
+moran - correlation between income and number of for-profit institutions
+
+```{r}
+
+# income
+nhgis_autocorr_inc <- moran(
+  x = nhgis_sf$rpp_inc,
+  listw = nhgis_listw,
+  n = length(nhgis_nb),
+  S0 = Szero(nhgis_listw)
+)
+
+nhgis_autocorr_inc[[1]]
+
+# number of for-profits
+nhgis_autocorr_fp <- moran(
+  x = nhgis_sf$fp_near,
+  listw = nhgis_listw,
+  n = length(nhgis_nb),
+  S0 = Szero(nhgis_listw)
+)
+
+nhgis_autocorr_fp[[1]]
+
+```
+
+Non-spatial
+
+```{r}
+
+ols_fit <- lm(fp_near ~ lrpp_inc, data = nhgis_sf)
+
+result_df <- tidy(ols_fit)
+
+result_df
+
+```
+
+Plot residuals
+
+```{r}
+#| label: plot-residuals
+
+nhgis_sf$resid <- ols_fit$residuals
+
+nhgis_sf |> ggplot(aes(fill=resid)) +
+  geom_sf(
+    color = "#FFFFFF",
+    linewidth = 0.1
+  ) +
+  scale_fill_viridis_c(option="C") +
   theme_classic()
+
 ```
 
-## Discussion
+Spatial autocorrelation (Moran's $I$) among residuals
 
-## Conclusion
+```{r}
 
-Our evidence indicates that the spatial dynamics of **conflict** differ from the spatial dynamics of **misgovernance**.
+nhgis_autocorr_resid <- moran(
+  x = nhgis_sf$resid,
+  listw = nhgis_listw,
+  n = length(nhgis_nb),
+  S0 = Szero(nhgis_listw)
+)
+
+nhgis_autocorr_resid <- nhgis_autocorr_resid[[1]]
+
+nhgis_autocorr_resid
+# approx 0.984 - high positive spatial autocorrelation
+```
+
+#### Spatial regression
+
+Run spatial regression
+
+```{r}
+#| label: ldv-fit
+
+ldv_fit <- lagsarlm(
+  fp_near ~ lrpp_inc, 
+  data = nhgis_sf, 
+  listw = nhgis_listw,
+  method = "Matrix"
+  )
+
+ldv_df <- tidy(ldv_fit)
+
+ldv_df
+
+```
+
+Store and plot residuals
+
+```{r}
+
+nhgis_sf$sp_resid <- ldv_fit$residuals
+
+nhgis_sf |> ggplot(aes(fill=sp_resid)) +
+  geom_sf(color = "#FFFFFF") +
+  scale_fill_viridis_c(option="C") +
+  theme_void()
+
+```
+
+Moran's I for spatial residuals
+
+```{r}
+
+nhgis_autocorr_sp_resid <- moran(
+  x = nhgis_sf$sp_resid,
+  listw = nhgis_listw,
+  n = length(nhgis_nb),
+  S0 = Szero(nhgis_listw)
+)
+
+nhgis_autocorr_sp_resid <- nhgis_autocorr_sp_resid[[1]]
+
+nhgis_autocorr_sp_resid
+
+```
+
+Moran's I now close to 0 - we've accounted for spatial diffusion effects
+
+#### Equilibrium effects
+
+Census Tract 19 in Lehigh County, PA has a relatively low adjusted median household income ($30,405). Below, I estimate the effect of doubling this median income (to $60,810) on the number of for-profit institutions in the area.
+
+```{r}
+# Target tract ID
+target_tract <- "G4200770001900"
+
+# Create a dummy variable in nhgis_sf which is 1 for this target tract
+nhgis_sf <- nhgis_sf |> mutate(
+  is_target = factor(gisjoin == target_tract)
+)
+
+# Use sf to create a single geometry which is just a circle around the centroid
+# of the target tract
+circ_radius <- 10000 
+# ^ we identified neighbors using KNN, not distance, but this seems to capture surrounding tracts
+circ_sf <- nhgis_sf |> 
+  filter(is_target == TRUE) |> 
+  sf::st_centroid() |>
+  sf::st_buffer(circ_radius) |> 
+  sf::st_boundary()
+
+# Create indicator of Lehigh and surrounding counties
+nhgis_sf <- nhgis_sf |> 
+  mutate(
+    pa_east = if_else(
+      statefp == 42 & countyfp %in% c("077", "107", "025", "095", "017", "091", "011"),
+      1,
+      0
+    )
+  )
+
+
+nhgis_sf |> 
+  filter(pa_east == 1) |>
+  ggplot() +
+  geom_sf(aes(fill=is_target)) +
+  geom_sf(data=circ_sf, linetype="dashed") +
+  scale_fill_viridis_d(direction = -1) +
+  theme_void()
+
+```
+
+##### Counterfactual X
+
+Compute counterfactual $X$ matrix
+
+
+```{r}
+# create X_obs
+X_obs <- as.data.frame(nhgis_sf$lrpp_inc) |>
+  mutate(a = 1) |>
+  rename(lrpp_inc = "nhgis_sf$lrpp_inc") |>
+  relocate(a, lrpp_inc) |>
+  as.matrix()
+
+# create counterfactual column
+
+nhgis_sf <- nhgis_sf |>
+  mutate(
+    rpp_inc_cf = if_else(
+      is_target == TRUE,
+      rpp_inc * 2,
+      rpp_inc
+    )
+  )
+
+# create counterfactual matrix
+X_cf <- as.data.frame(log(nhgis_sf$rpp_inc_cf)) |>
+  mutate(a = 1) |>
+  rename(lrpp_inc_cf = "log(nhgis_sf$rpp_inc_cf)") |>
+  relocate(a, lrpp_inc_cf) |>
+  as.matrix()
+
+```
+
+##### Compute steady-state equilibrium
+(still getting this to work)
+```{r}
+
+# create function
+
+compute_y_eq <- function(X, beta, rho, nb_obj) {
+  # Create an identity matrix
+  I <- diag(nrow(X))
+  W <- nb2mat(nb_obj, style="W")
+  y_eq <- solve(I - rho * W) %*% (X %*% beta)
+  return(y_eq)
+}
+
+# apply function
+
+fp_near_cf <- compute_y_eq(
+    X = X_cf,
+    beta = ldv_fit$coefficients,
+    rho = ldv_fit$rho,
+    nb_obj = nhgis_nb
+)
+
+fp_near_obs <- compute_y_eq(
+    X = X_obs,
+    beta = ldv_fit$coefficients,
+    rho = ldv_fit$rho,
+    nb_obj = nhgis_nb
+)
+
+
+nhgis_sf$fp_near_diff <- as.numeric(
+  fp_near_cf - fp_near_obs
+)
+
+```
+
+##### Plot spatial equilibrium effects
+
+```{r}
+#| label: equilibrium-plot
+
+nhgis_sf |> filter(pa_east == 1) |>
+    mutate(
+      fp_near_diff = ifelse(
+        fp_near_diff < 0.0005,
+        NA,
+        fp_near_diff * 100
+      )
+    ) |>
+    ggplot(aes(fill=fp_near_diff)) +
+    geom_sf(color = "#FFFFFF") +
+    scale_fill_viridis_c(
+      option="C",
+      trans="log",
+      limits = c(0.25, 22),
+      breaks = c(0.25, 1, 4, 16),
+    ) +
+    theme_classic() +
+    theme(plot.title=element_text(hjust=0.5)) +
+    labs(
+      title="Equilibrium Effect"
+    ) +
+    theme_void()
+
+```

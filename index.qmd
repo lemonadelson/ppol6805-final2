@@ -35,9 +35,8 @@ C. "Market gap" hypothesis: For-profit institutions are located disproportionate
 
 ## Libraries
 
-Note: `educationdata` and `here` currently not loading in Positron; using CSVs and full file locations until fixed
-
 ```{r}
+#| label: load-libraries
 
 library(tidyverse) |> suppressPackageStartupMessages()
 library(sf) |> suppressPackageStartupMessages()
@@ -55,9 +54,11 @@ library(rmapshaper) |> suppressPackageStartupMessages()
 
 ### IPEDS data 
 
-CSVs created using `educationdata` package from Urban Institute
+CSVs created using `educationdata` package from Urban Institute. We have to pull directory information (institution location, basic data) and institutional characteristics (control, more details about offerings).
 
 ```{r}
+#| label: get-urban-data
+
 # Load directory data
 directory <- get_education_data(
   level = "college-university",
@@ -85,9 +86,12 @@ ic <- get_education_data(
   filter(fips %in% c("Connecticut", "Massachusetts", "Maine",  "New Hampshire", "New Jersey", "New York", "Pennsylvania", "Rhode Island", "Vermont")
   )
 
+
 ```
 
-For now, filtering out institutions with no latitude/longitude - potentially see if I can fill in later (no difference if using Northeast only)
+
+
+For now, I am filtering out institutions with no latitude/longitude - potentially see if I can fill in later (no difference if using Northeast only)
 
 ```{r}
 
@@ -99,7 +103,7 @@ directory <- directory |>
 ```
 
 
-Convert to sf
+Convert the directory file to sf using latitude and longitude
 
 ```{r}
 
@@ -116,7 +120,7 @@ Join directory & characteristics data
 ```{r}
 
 ipeds_sf <- directory_sf |>
-  inner_join(ic)
+  inner_join(ic, by = join_by(unitid))
 
 ```
 
@@ -151,38 +155,13 @@ ipeds_sf |>
 
 #### Initial load - will not evaluate after running
 
-Shapefile - states
+Load shapefile of Census tracts in Northeast US.
 
 ```{r}
 #| eval: false
+#| label: load-nhgis-shp
 
-# states_sf <- st_read("/home/jupyter-mca141/ppol6805-final/data/nhgis0010_shapefile_tl2024_us_state_2024/US_state_2024.shp") |>
-#   st_transform(crs = 4326) 
-
-# colnames(states_sf) <- tolower(colnames(states_sf))
-
-```
-
-Save as filtered, corrected gpkg
-
-```{r}
-#| eval: false
-
-# states_sf |> 
-#   filter(
-#     statefp %in% c("09", "25", "23", "33", "34", "36", "42", "44", "50")
-#   ) |>
-#   st_make_valid() |>
-#   write_sf(dsn = "/home/jupyter-mca141/ppol6805-final/data/states_sf.gpkg")
-
-```
-
-Shapefile - tracts
-
-```{r}
-#| eval: false
-
-# nhgis_sf <- st_read("/home/jupyter-mca141/ppol6805-final/data/nhgis0011_ne_tract_2024/US_tract_2024.shp") |>
+# nhgis_sf <- st_read("/home/jupyter-mca141/ppol6805-final2/data/nhgis0011_ne_tract_2024/US_tract_2024.shp") |>
 #   st_transform(crs = 4326)
     
 
@@ -194,26 +173,22 @@ Save as filtered, corrected gpkg
 
 ```{r}
 #| eval: false
+#| label: save-gpkg
 
 # nhgis_sf |> 
 #   filter(
 #     statefp %in% c("09", "25", "23", "33", "34", "36", "42", "44", "50")
 #   ) |>
 #   st_make_valid() |>
-# # st_simplify(dTolerance = 100)
-#   write_sf(dsn = "/home/jupyter-mca141/ppol6805-final/data/nhgis_sf.gpkg")
-
+#   write_sf(dsn = "/home/jupyter-mca141/ppol6805-final2/data/nhgis_sf.gpkg")
 
 ```
 
-#### Reload as gkpgs
+#### (Re)load as gkpg
 
 ```{r}
+#| label: load-gpkg
 
-# states
-states_sf <- st_read("/home/jupyter-mca141/ppol6805-final/data/states_sf.gpkg")
-
-# tracts
 nhgis_sf <- st_read("/home/jupyter-mca141/ppol6805-final/data/nhgis_sf.gpkg")
 
 ```
@@ -222,14 +197,15 @@ nhgis_sf <- st_read("/home/jupyter-mca141/ppol6805-final/data/nhgis_sf.gpkg")
 CSV (tract-level data on population, income etc.)
 
 ```{r}
+#| label: load-nhgis-csv
 
-nhgis <- read_csv("/home/jupyter-mca141/ppol6805-final/data/nhgis0011_ds272_20245_tract.csv")
+nhgis <- read_csv("/home/jupyter-mca141/ppol6805-final2/data/nhgis0011_ds272_20245_tract.csv")
 
 colnames(nhgis) <- tolower(colnames(nhgis))
 
 ```
 
-Clean CSV data: - replace negatives with missing
+Clean CSV data: - replace negative household income with missing
 
 ```{r}
 
@@ -251,8 +227,10 @@ This experimental dataset from the Bureau of Economic Analysis offers a regional
 Data are missing for CT, so instead I will apply CT's state RPP adjustment.
 
 ```{r}
+#| label: load-bea-data
+
 bea <- read_csv(
-  "/home/jupyter-mca141/ppol6805-final/data/0324-experimental-data-set.csv"
+  "/home/jupyter-mca141/ppol6805-final2/data/0324-experimental-data-set.csv"
 ) |>
   select(-"...1") |>
   rename(
@@ -283,7 +261,7 @@ nhgis <- nhgis |>
 
 ```
 
-Adjusted HH income
+Calculate adjusted household income: divide median household income by adjustment factor at county or state level (smallest available).
 
 ```{r}
 
@@ -291,7 +269,7 @@ nhgis <- nhgis |>
   mutate(
     rpp_inc = if_else(
       is.na(rpp),
-      aurue001 / 1.03610 ,
+      aurue001 / 1.03610 , # State-level adjustment factor for CT
       aurue001 / rpp
     )
   )
@@ -341,12 +319,24 @@ nhgis_sf <- nhgis_sf |>
 
 ```
 
+## Simplify with rmapshaper
+
+```{r}
+#| label: ms-simplify
+
+nhgis_sf <- nhgis_sf|> 
+  ms_simplify(keep = 0.01)
+
+```
+
+
 #### Testing
 
 
 Map of median income by tracts
 
 ```{r}
+#| label: income-tract-map
 
 nhgis_sf |> 
   ggplot() +
@@ -360,17 +350,7 @@ nhgis_sf |>
 
 ```
 
-## Simplify with rmapshaper
-
-```{r}
-
-nhgis_sf <- nhgis_sf|> 
-  ms_simplify(keep = 0.01)
-
-```
-
-
-## Create subsets
+## Create subsets of IPEDS data
 
 Non-profit and for-profit institutions
 
@@ -406,7 +386,7 @@ fp_sf <- ipeds_sf |>
 ```
 
 
-## Merge points and tract data
+## Combine points and tract data
 
 
 ### Create lists of nearby points
@@ -414,6 +394,8 @@ fp_sf <- ipeds_sf |>
 These calculations capture the number of for-profit and nonprofit/public institutions within 8km (roughly 5 miles) of each Census tract (as well as institutions within the tract).
 
 ```{r}
+#| label: create-nearby-counts
+
 # For-profit
 nearby_fp <- nhgis_sf |>
   st_is_within_distance(fp_sf, dist = 8000)
@@ -478,9 +460,6 @@ nhgis_sf |>
 
 ### Leaflet
 
-
-
-
 Create color palettes for income, institution type
 
 ```{r}
@@ -491,7 +470,7 @@ pal_mi <- colorNumeric(
 )
 
 pal_ic <- colorFactor(
-  palette = c("brown1", "deepskyblue3", "darkgoldenrod2"),
+  palette = c("deepskyblue3", "darkgoldenrod2", "brown1", "deepskyblue3", "darkgoldenrod2", "brown1"),
   domain = ipeds_sf$inst_control
 )
 ```
@@ -500,6 +479,7 @@ pal_ic <- colorFactor(
 #### Interactive map
 
 ```{r}
+#| label: leaflet-map
 
 leaflet() |>
   addProviderTiles("Esri.WorldGrayCanvas") |>
@@ -522,7 +502,7 @@ leaflet() |>
     weight = 0.05,
     color = "#FFFFFF",
     fillColor = ~pal_ic(ipeds_sf$inst_control),
-    fillOpacity = 0.6,
+    fillOpacity = 0.8,
     popup = ~paste0(ipeds_sf$inst_name, " (", ipeds_sf$inst_control, ")"
    )  
   ) 
@@ -546,6 +526,7 @@ Create neighbors object, listw
 
 
 ```{r}
+#| label: create-nb-listw
 
 nhgis_knn <- knearneigh(
   coords,
@@ -555,7 +536,8 @@ nhgis_knn <- knearneigh(
 nhgis_nb <- knn2nb(
   knn = nhgis_knn,
   row.names = nhgis_sf$name_m
-)
+) |>
+  make.sym.nb()
 
 nhgis_listw <- nb2listw(nhgis_nb)
 
@@ -588,11 +570,11 @@ nhgis_autocorr_fp[[1]]
 
 ```
 
-Non-spatial (w/o race var)
+Non-spatial
 
 ```{r}
 
-ols_fit <- lm(fp_near ~ lrpp_inc + auo6e001, data = nhgis_sf)
+ols_fit <- lm(fp_near ~ lrpp_inc, data = nhgis_sf)
 
 result_df <- tidy(ols_fit)
 
@@ -603,6 +585,7 @@ result_df
 Plot residuals
 
 ```{r}
+#| label: plot-residuals
 
 nhgis_sf$resid <- ols_fit$residuals
 
@@ -614,14 +597,11 @@ nhgis_sf |> ggplot(aes(fill=resid)) +
   scale_fill_viridis_c(option="C") +
   theme_classic()
 
-
 ```
 
 Spatial autocorrelation (Moran's $I$) among residuals
 
 ```{r}
-#| label: q2-3-response
-# moran - residuals
 
 nhgis_autocorr_resid <- moran(
   x = nhgis_sf$resid,
@@ -633,7 +613,7 @@ nhgis_autocorr_resid <- moran(
 nhgis_autocorr_resid <- nhgis_autocorr_resid[[1]]
 
 nhgis_autocorr_resid
-# 0.98381 - high positive spatial autocorrelation
+# approx 0.984 - high positive spatial autocorrelation
 ```
 
 #### Spatial regression
@@ -641,8 +621,14 @@ nhgis_autocorr_resid
 Run spatial regression
 
 ```{r}
+#| label: ldv-fit
 
-ldv_fit <- lagsarlm(fp_near ~ lrpp_inc + auo6e001, data = nhgis_sf, listw = nhgis_listw)
+ldv_fit <- lagsarlm(
+  fp_near ~ lrpp_inc, 
+  data = nhgis_sf, 
+  listw = nhgis_listw,
+  method = "Matrix"
+  )
 
 ldv_df <- tidy(ldv_fit)
 
@@ -650,14 +636,14 @@ ldv_df
 
 ```
 
-Store residuals
+Store and plot residuals
 
 ```{r}
 
 nhgis_sf$sp_resid <- ldv_fit$residuals
 
 nhgis_sf |> ggplot(aes(fill=sp_resid)) +
-  geom_sf() +
+  geom_sf(color = "#FFFFFF") +
   scale_fill_viridis_c(option="C") +
   theme_void()
 
@@ -705,17 +691,23 @@ circ_sf <- nhgis_sf |>
   sf::st_buffer(circ_radius) |> 
   sf::st_boundary()
 
-# Create limited sf of Lehigh and surrounding counties
-pa_east_sf <- nhgis_sf |> 
-  filter(
-    statefp == 42,
-    countyfp %in% c("077", "107", "025", "095", "017", "091", "011")
+# Create indicator of Lehigh and surrounding counties
+nhgis_sf <- nhgis_sf |> 
+  mutate(
+    pa_east = if_else(
+      statefp == 42 & countyfp %in% c("077", "107", "025", "095", "017", "091", "011"),
+      1,
+      0
+    )
   )
 
-pa_east_sf |> ggplot() +
+
+nhgis_sf |> 
+  filter(pa_east == 1) |>
+  ggplot() +
   geom_sf(aes(fill=is_target)) +
   geom_sf(data=circ_sf, linetype="dashed") +
-  scale_fill_viridis_d() +
+  scale_fill_viridis_d(direction = -1) +
   theme_void()
 
 ```
@@ -756,7 +748,6 @@ X_cf <- as.data.frame(log(nhgis_sf$rpp_inc_cf)) |>
 ##### Compute steady-state equilibrium
 (still getting this to work)
 ```{r}
-#| eval: false
 
 # create function
 
@@ -788,5 +779,35 @@ fp_near_obs <- compute_y_eq(
 nhgis_sf$fp_near_diff <- as.numeric(
   fp_near_cf - fp_near_obs
 )
+
+```
+
+##### Plot spatial equilibrium effects
+
+```{r}
+#| label: equilibrium-plot
+
+nhgis_sf |> filter(pa_east == 1) |>
+    mutate(
+      fp_near_diff = ifelse(
+        fp_near_diff < 0.0005,
+        NA,
+        fp_near_diff * 100
+      )
+    ) |>
+    ggplot(aes(fill=fp_near_diff)) +
+    geom_sf(color = "#FFFFFF") +
+    scale_fill_viridis_c(
+      option="C",
+      trans="log",
+      limits = c(0.25, 22),
+      breaks = c(0.25, 1, 4, 16),
+    ) +
+    theme_classic() +
+    theme(plot.title=element_text(hjust=0.5)) +
+    labs(
+      title="Equilibrium Effect"
+    ) +
+    theme_void()
 
 ```

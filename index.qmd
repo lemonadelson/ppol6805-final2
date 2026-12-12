@@ -25,15 +25,12 @@ prefer-html: true
 
 ## Introduction
 
-Do for-profit colleges in the United States target low-income neighborhoods? In this analysis, I will evaluate three hypotheses:
+For-profit postsecondary institutions have been a controversial topic in higher education policy. Research has suggested that these institutions are disproportionately likely to enroll students of lower socioeconomic status, as well as students from disadvantaged minority groups, while providing less positive outcomes at a higher price compared to public community colleges.[^1] This behavior could be seen as predatory—an intentional strategy to target disadvantaged students and provide them with a subpar education for an unfair price. On the other hand, it is possible these schools are simply filling a gap in the market—providing education to students who would otherwise be unable to attend any college.[^2]
 
-A. "Null" hypothesis: The distribution of for-profit institutions is as expected based on the distribution of the population.
+While other researchers have examined the differences in demographics, costs, and outcomes between for-profit and non-profit schools, I hope to expand our understanding of the issue using geospatial analysis. Using spatial regression, I will evaluate the hypothesis that for-profit institutions are disproportionately located near low-income areas.
 
-B. "Predatory" hypothesis: For-profit institutions are disproportionately likely to be located in low-income neighborhoods.
+In order to reduce runtimes, I am focusing my analysis on the **Northeast US** (CT, ME, MA, NH, NJ, NY, PA, RI, and VT).
 
-C. "Market gap" hypothesis: For-profit institutions are located disproportionately _far_ from non-profit institutions (the implication being that they are filling gaps in the postsecondary education market).
-
-## Libraries
 
 ```{r}
 #| label: load-libraries
@@ -54,10 +51,17 @@ library(rmapshaper) |> suppressPackageStartupMessages()
 
 ### IPEDS data 
 
-CSVs created using `educationdata` package from Urban Institute. We have to pull directory information (institution location, basic data) and institutional characteristics (control, more details about offerings).
+The [Integrated Postsecondary Education Data System](https://nces.ed.gov/ipeds/) (IPEDS) provides information on the locations of higher education institutions across the US, as well as various institutional characteristics.[^3] I extract IPEDS data using the  `educationdata` [package from Urban Institute](https://educationdata.urban.org/data-explorer/about).[^4] I have to pull directory information (institution location, basic data) and institutional characteristics (control, more details about offerings).
+
+Note: this code does not evaluate when rendering to save time and reduce API requests. Instead, I save the files as CSVs and load them from the local folder.
+
+Steps:
+
+* Get data from IPEDS via Urban
 
 ```{r}
 #| label: get-urban-data
+#| eval: false
 
 # Load directory data
 directory <- get_education_data(
@@ -89,9 +93,30 @@ ic <- get_education_data(
 
 ```
 
+* Save data as CSVS
 
+```{r}
+#| eval: false
 
-For now, I am filtering out institutions with no latitude/longitude - potentially see if I can fill in later (no difference if using Northeast only)
+directory |>
+  write_csv("/home/jupyter-mca141/ppol6805-final2/data/directory.csv", col_names = TRUE)
+
+ic |>
+  write_csv("/home/jupyter-mca141/ppol6805-final2/data/ic.csv", col_names = TRUE)
+
+```
+
+* Load data from CSVs
+
+```{r}
+
+ic <- read_csv("/home/jupyter-mca141/ppol6805-final2/data/ic.csv")
+
+directory <- read_csv("/home/jupyter-mca141/ppol6805-final2/data/directory.csv")
+
+```
+
+* Filter out institutions with no latitude/longitude (none in current data; leaving in as a preparatory step just in case this changes)
 
 ```{r}
 
@@ -102,8 +127,7 @@ directory <- directory |>
 
 ```
 
-
-Convert the directory file to sf using latitude and longitude
+* Convert the directory file to sf using latitude and longitude
 
 ```{r}
 
@@ -115,7 +139,7 @@ directory_sf <- directory |>
 
 ```
 
-Join directory & characteristics data
+* Join directory & characteristics data using institution ID (`unitid`)
 
 ```{r}
 
@@ -124,7 +148,7 @@ ipeds_sf <- directory_sf |>
 
 ```
 
-Create indicator for for-profit
+* Create indicator for for-profit
 
 ```{r}
 
@@ -141,21 +165,24 @@ ipeds_sf <- ipeds_sf |>
 
 #### Testing
 
-Simple ggplot map of institutions by control
+To confirm that we have successfully pulled the locations of the institutions, here is a simple ggplot map of institutions, color-coded by control.
 
 ```{r}
 
 ipeds_sf |>
   ggplot() +
-  geom_sf(aes(color = inst_control))
+  geom_sf(aes(color = inst_control)) +
+  theme_minimal()
 
 ```
 
 ### NHGIS data
 
-#### Initial load - will not evaluate after running
+Next, we need data on median household income. I choose to look at income by Census tract - decisions about which institution to attend likely occur over small distances, and patterns might be obscured if incomes are observed at the next-largest geographic level (county). These data are downloaded as a shapefile and a CSV from [IPUMS NHGIS](https://www.nhgis.org/).[^5]
 
-Load shapefile of Census tracts in Northeast US.
+Steps:
+
+* Load shapefile (will not evaluate when rendering)
 
 ```{r}
 #| eval: false
@@ -169,7 +196,7 @@ Load shapefile of Census tracts in Northeast US.
 
 ```
 
-Save as filtered, corrected gpkg
+* Save as filtered, corrected gpkg
 
 ```{r}
 #| eval: false
@@ -184,17 +211,17 @@ Save as filtered, corrected gpkg
 
 ```
 
-#### (Re)load as gkpg
+* Reload as gkpg
 
 ```{r}
 #| label: load-gpkg
+#| output: false
 
 nhgis_sf <- st_read("/home/jupyter-mca141/ppol6805-final/data/nhgis_sf.gpkg")
 
 ```
 
-
-CSV (tract-level data on population, income etc.)
+* Load CSV (tract-level data on population, income etc.)
 
 ```{r}
 #| label: load-nhgis-csv
@@ -205,7 +232,7 @@ colnames(nhgis) <- tolower(colnames(nhgis))
 
 ```
 
-Clean CSV data: - replace negative household income with missing
+* Replace negative household income with missing
 
 ```{r}
 
@@ -222,9 +249,13 @@ nhgis <- nhgis |>
 
 ### BEA data
 
-This experimental dataset from the Bureau of Economic Analysis offers a regional price parity measure by county. I will apply this to the median household income data as a way to partially account for differences in costs of living.
+This [experimental dataset](https://www.commerce.gov/news/blog/2024/03/estimating-county-level-regional-price-parities-public-data) from the Bureau of Economic Analysis offers a regional price parity measure by county.[^6] I will apply this to the median household income data as a way to partially account for differences in costs of living.
 
 Data are missing for CT, so instead I will apply CT's state RPP adjustment.
+
+Steps:
+
+* Load BEA dataset
 
 ```{r}
 #| label: load-bea-data
@@ -239,7 +270,7 @@ bea <- read_csv(
 
 ```
 
-Create county FIPS with matching format
+* Create county FIPS with matching format to NHGIS data
 
 ```{r}
 
@@ -252,7 +283,7 @@ bea <- bea |>
 
 ```
 
-Join BEA data to NHGIS
+* Join BEA data to NHGIS
 
 ```{r}
 
@@ -261,7 +292,7 @@ nhgis <- nhgis |>
 
 ```
 
-Calculate adjusted household income: divide median household income by adjustment factor at county or state level (smallest available).
+* Calculate adjusted household income: divide median household income by adjustment factor at county or state level (smallest available).
 
 ```{r}
 
@@ -279,7 +310,9 @@ nhgis <- nhgis |>
 
 ## Create tracts SF; cleaning
 
-Join SF + data
+The following steps complete the process of prepping the tract dataset:
+
+* Join tracts with tract-level data
 
 ```{r}
 
@@ -288,7 +321,7 @@ nhgis_sf <- nhgis_sf |>
 
 ```
 
-Drop tracts with no income data
+* Drop tracts with no income data
 
 ```{r}
 
@@ -297,7 +330,7 @@ nhgis_sf <- nhgis_sf |>
 
 ```
 
-Create logged median HH income
+* Create logged median HH income
 
 ```{r}
 
@@ -308,18 +341,11 @@ nhgis_sf <- nhgis_sf |>
 
 ```
 
-Create % white population
-
-```{r}
-
-nhgis_sf <- nhgis_sf |>
-  mutate(
-    pct_white = auo7e002/auo7e001
-  )
-
-```
+## Other prep steps
 
 ## Simplify with rmapshaper
+
+The tract geometries are extremely detailed and take a long time to load. I simplify them with `ms_simplify` from the `rmapshaper` library to decrease runtimes. (As opposed to `st_simplify`, this function preserves shared boundaries.)
 
 ```{r}
 #| label: ms-simplify
@@ -332,8 +358,7 @@ nhgis_sf <- nhgis_sf|>
 
 #### Testing
 
-
-Map of median income by tracts
+To check that the tract data has loaded correctly and still looks okay after simplification, here is a simple ggplot map of the tracts, shaded to reflect median income.
 
 ```{r}
 #| label: income-tract-map
@@ -350,9 +375,10 @@ nhgis_sf |>
 
 ```
 
-## Create subsets of IPEDS data
 
-Non-profit and for-profit institutions
+### Create subsets of IPEDS data
+
+I create two subsets of the IPEDS data, one for non-profit and public institutions and the other for for-profits, for use in the next step.
 
 ```{r}
 
@@ -391,7 +417,7 @@ fp_sf <- ipeds_sf |>
 
 ### Create lists of nearby points
 
-These calculations capture the number of for-profit and nonprofit/public institutions within 8km (roughly 5 miles) of each Census tract (as well as institutions within the tract).
+I want to be able to measure the number of institutions in or around a given Census tract. Because the tracts are so small, any given tract is not likely to have more than one or two institutions. In order to capture clustering more accurately, I calculate the number of for-profit and nonprofit/public institutions within **8km (roughly 5 miles)** of each Census tract (counting institutions within the tract). I chose this distance as an estimate of what a student might consider a short driving distance or a reasonable public transit commute to an institution.
 
 ```{r}
 #| label: create-nearby-counts
@@ -406,8 +432,10 @@ nearby_np <- nhgis_sf |>
 
 ```
 
-### Count # of nearby points
+
 ```{r}
+
+# Count number of nearby points
 
 nhgis_sf$fp_near <- lengths(nearby_fp)
 
@@ -416,53 +444,11 @@ nhgis_sf$np_near <- lengths(nearby_np)
 
 ```
 
-### Testing
 
-for a single tract
-
-```{r}
-
-nhgis_sf |>
-  filter(
-    statefp == "23",
-    countyfp == "001",
-    tracta == "010200") |>
-  summarize(mean(fp_near), mean(np_near), mean(auo7e001), n())
-
-```
-
-group by # nearby institutions
+## Interactive map
 
 ```{r}
-
-nhgis_sf |>
-  filter(
-    fp_near > 0,
-    !is.na(aurue001)) |>
-  group_by(fp_near) |>
-  summarize(n()) |>
-  print(n = 50)
-
-
-nhgis_sf |>
-  filter(
-  statefp == "36",
-  countyfp == "061",
-  tracta == "007600"
-  ) |>
-    summarize(mean(fp_near))
-
-```
-
-
-## Mapping
-
-
-### Leaflet
-
-Create color palettes for income, institution type
-
-```{r}
+# Create color palettes for income, institution type
 
 pal_mi <- colorNumeric(
   palette = "BuGn",
@@ -470,13 +456,12 @@ pal_mi <- colorNumeric(
 )
 
 pal_ic <- colorFactor(
-  palette = c("deepskyblue3", "darkgoldenrod2", "brown1", "deepskyblue3", "darkgoldenrod2", "brown1"),
+  palette = c("deepskyblue3", "darkgoldenrod2", "brown1", "deepskyblue3", "darkgoldenrod2", "brown1", "deepskyblue3", "darkgoldenrod2", "brown1"),
   domain = ipeds_sf$inst_control
 )
 ```
 
-
-#### Interactive map
+This map shows institutions (color-coded by type) overlaid onto Census tracts (shaded by median household income). Click on an institution or a tract to see more information about it.
 
 ```{r}
 #| label: leaflet-map
@@ -511,9 +496,13 @@ leaflet() |>
 
 ## Spatial Analysis
 
+Next, I will run a spatial regression to estimate the relationship between the number of for-profit institutions in/around a Census tract.
+
+Steps:
+
 ### Regression
 
-Centroids of tracts
+* Create centroids of tracts
 
 ```{r}
 
@@ -522,11 +511,12 @@ rn <- row.names(nhgis_sf)
 
 ```
 
-Create neighbors object, listw
+* Create neighbors and listw objects. I use k-nearest neighbors to capture the 5 nearest neighbors to each tract. In order to facilitate using a faster computation method for the spatial regression later on, I also make the neighborhood matrix symmetrical.
 
 
 ```{r}
 #| label: create-nb-listw
+#| warning: false
 
 nhgis_knn <- knearneigh(
   coords,
@@ -544,8 +534,9 @@ nhgis_listw <- nb2listw(nhgis_nb)
 
 ```
 
-moran - correlation between income and number of for-profit institutions
+* Calculate moran's $I$ as a measure of the spatial autocorrelation of income and number of for-profit institutions
 
+Income:
 ```{r}
 
 # income
@@ -558,6 +549,11 @@ nhgis_autocorr_inc <- moran(
 
 nhgis_autocorr_inc[[1]]
 
+```
+
+Number of nearby for-profits:
+
+```{r}
 # number of for-profits
 nhgis_autocorr_fp <- moran(
   x = nhgis_sf$fp_near,
@@ -570,7 +566,9 @@ nhgis_autocorr_fp[[1]]
 
 ```
 
-Non-spatial
+(Because we are capturing institutions outside of each tract, it makes sense that the autocorrelation measure is very high for the count of nearby for-profits. The counts for neighboring tracts will be picking up on some of the same institutions.)
+
+The following results are the output of a non-spatial linear regression for number of nearby for-profit institutions on income:
 
 ```{r}
 
@@ -582,24 +580,18 @@ result_df
 
 ```
 
-Plot residuals
+In the linear regression, the estimated relationship between income and number of for-profits is **negative**. This is what I would expect based on my hypothesis: as income goes up, the number of for-profits goes down.
+
+* Store residuals
 
 ```{r}
 #| label: plot-residuals
 
 nhgis_sf$resid <- ols_fit$residuals
 
-nhgis_sf |> ggplot(aes(fill=resid)) +
-  geom_sf(
-    color = "#FFFFFF",
-    linewidth = 0.1
-  ) +
-  scale_fill_viridis_c(option="C") +
-  theme_classic()
-
 ```
 
-Spatial autocorrelation (Moran's $I$) among residuals
+* Calculate spatial autocorrelation (Moran's $I$) among residuals
 
 ```{r}
 
@@ -613,12 +605,16 @@ nhgis_autocorr_resid <- moran(
 nhgis_autocorr_resid <- nhgis_autocorr_resid[[1]]
 
 nhgis_autocorr_resid
-# approx 0.984 - high positive spatial autocorrelation
+
 ```
+
+The spatial autocorrelation of the residuals is extremely high (likely for the reason mentioned above).
 
 #### Spatial regression
 
-Run spatial regression
+I now run `lagsarlm()` to estimate coefficients using a spatially-lagged dependent variable model and store the results. Note: I use the Matrix method because I have a large number of tracts and the standard model evaluates extremely slowly.
+
+* Regression results:
 
 ```{r}
 #| label: ldv-fit
@@ -636,20 +632,16 @@ ldv_df
 
 ```
 
-Store and plot residuals
+The spatially lagged model indicates a weak **positive** relationship between number of for-profits and income. (Will discuss more in the conclusion.)
 
 ```{r}
 
 nhgis_sf$sp_resid <- ldv_fit$residuals
 
-nhgis_sf |> ggplot(aes(fill=sp_resid)) +
-  geom_sf(color = "#FFFFFF") +
-  scale_fill_viridis_c(option="C") +
-  theme_void()
 
 ```
 
-Moran's I for spatial residuals
+Moran's I for spatial residuals:
 
 ```{r}
 
@@ -666,13 +658,20 @@ nhgis_autocorr_sp_resid
 
 ```
 
-Moran's I now close to 0 - we've accounted for spatial diffusion effects
+This is now close to 0, indicating that I've accounted for spatial diffusion effects.
 
 #### Equilibrium effects
 
 Census Tract 19 in Lehigh County, PA has a relatively low adjusted median household income ($30,405). Below, I estimate the effect of doubling this median income (to $60,810) on the number of for-profit institutions in the area.
 
+Steps:
+
+* Create indicator variable for tracts in area of interest
+
 ```{r}
+#| label: counterfactual-setup
+#| warning: false
+
 # Target tract ID
 target_tract <- "G4200770001900"
 
@@ -701,21 +700,17 @@ nhgis_sf <- nhgis_sf |>
     )
   )
 
-
 nhgis_sf |> 
-  filter(pa_east == 1) |>
+  filter(pa_east == 1) |> 
   ggplot() +
   geom_sf(aes(fill=is_target)) +
   geom_sf(data=circ_sf, linetype="dashed") +
-  scale_fill_viridis_d(direction = -1) +
-  theme_void()
+  scale_color_viridis_b(direction = -1) +
+  theme_minimal()
 
 ```
 
-##### Counterfactual X
-
-Compute counterfactual $X$ matrix
-
+* Compute counterfactual $X$ matrix
 
 ```{r}
 # create X_obs
@@ -745,8 +740,8 @@ X_cf <- as.data.frame(log(nhgis_sf$rpp_inc_cf)) |>
 
 ```
 
-##### Compute steady-state equilibrium
-(still getting this to work)
+##### Compute steady-state equilibrium & plot spatial equilibrium effects
+
 ```{r}
 
 # create function
@@ -782,7 +777,13 @@ nhgis_sf$fp_near_diff <- as.numeric(
 
 ```
 
-##### Plot spatial equilibrium effects
+```{r}
+nhgis_sf |>
+  filter(pa_east == 1) |>
+  summarize(mean(fp_near_diff), mean(fp_near_obs))
+```
+
+The following map shows the impact on the expected number of nearby for-profit institutions created by doubling the income in the target tract. Because the spatially lagged model showed a positive relationship between number of institutions and income, that's what we see here too.
 
 ```{r}
 #| label: equilibrium-plot
@@ -811,3 +812,21 @@ nhgis_sf |> filter(pa_east == 1) |>
     theme_void()
 
 ```
+
+## Conclusions
+
+While a simple bivariate linear regression showed the expected relationship between income and for-profit institutions, this relationship reversed after correcting for spatial autocorrelation. What should we take away from this? It's possible that for-profit institutions are not in fact targeting low-income communities. However, it is also possible that the limits of this analysis are making it difficult to pick up on the relationship. For instance, I am not controlling for variables such as tract population. More populous areas likely have more institutions in general (for-profit and not-for-profit), and also likely have higher median incomes (since density is generally indicative of urban areas, which tend to have higher incomes.) It's likely that the omission of population as a control is upwardly biasing the coefficient on median income in the spatially lagged regression. (I ran into issues running the equilibrium effects code after adding control variables - hence the decision to leave them out.)
+
+With more time to troubleshoot, I would like to explore how the results of this analysis change after adding population as a control. I'd also be interested to see whether adding a control for race/ethnicity in each tract has an impact.
+
+Another option to deal with the population issue might be to look at the ratio of nearby for-profits to nearby non-profits: if both types of institutions are more common in areas with higher population, using this ratio might effectively control for the bias.
+
+## Footnotes
+
+[^1]: @deming_for-profit_2011
+[^2]: @deming_for-profit_2011
+[^3]: U.S. Department of Education, National Center for Education Statistics, Integrated Postsecondary
+Education Data System (IPEDS), 2025, directory, institutional characteristics.
+[^4]: IPEDS, Education Data Portal (Version 0.27.0), Urban Institute, accessed 2026-12-11, https://educationdata.urban.org/documentation/, made available under the ODC Attribution License.
+[^5]: @schroeder_national_2026
+[^6]: @bond-smith_estimating_2026
